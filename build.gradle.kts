@@ -106,6 +106,11 @@ dependencies {
     implementation(libs.hadoop.common)
     implementation(libs.hadoop.mapreduce.client.common)
 
+    // HDF5 support for Vector Search. Exclude jhdf's org.lz4 so the at.yawk.lz4 fork above is used.
+    implementation(libs.jhdf) {
+        exclude(group = "org.lz4", module = "lz4-java")
+    }
+
     // MCP Server dependencies
     implementation(libs.mcp.sdk) {
         exclude(group = "org.slf4j", module = "slf4j-api")
