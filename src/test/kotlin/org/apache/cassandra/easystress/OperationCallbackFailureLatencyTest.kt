@@ -18,16 +18,16 @@
 package org.apache.cassandra.easystress
 
 import com.codahale.metrics.MetricRegistry
-import org.apache.cassandra.easystress.generators.Registry
 import com.datastax.oss.driver.api.core.cql.AsyncResultSet
 import com.datastax.oss.driver.api.core.cql.BoundStatement
+import io.mockk.mockk
 import org.apache.cassandra.easystress.collector.Collector
 import org.apache.cassandra.easystress.commands.Run
+import org.apache.cassandra.easystress.generators.Registry
 import org.apache.cassandra.easystress.workloads.IStressRunner
 import org.apache.cassandra.easystress.workloads.Operation
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
-import io.mockk.mockk
 import java.util.concurrent.TimeUnit
 
 /**
