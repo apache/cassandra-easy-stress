@@ -22,7 +22,6 @@ import com.google.common.base.Throwables
 import org.apache.cassandra.easystress.workloads.IStressRunner
 import org.apache.cassandra.easystress.workloads.Operation
 import org.apache.logging.log4j.kotlin.logger
-import java.util.concurrent.TimeUnit
 import java.util.function.BiConsumer
 
 /**
@@ -47,24 +46,18 @@ class OperationCallback(
     ) {
         if (t != null) {
             context.metrics.errors.mark()
-            // A failed operation is a completed operation and must land in the latency timer like
-            // any other. It used to be counted as an error and nothing else, so every percentile
-            // the console prints -- and that RateLimiterOptimizer acts on -- was computed over
-            // successes alone. The samples that dropped out were not random: a request that fails
-            // has usually waited longest (a timeout is the tail by definition, and a queue-full
-            // drop never ran at all), so the reported percentiles were biased low and hid exactly
-            // the regime an operator is trying to see. `createdAtNanos` is stamped when the
-            // operation is built, so this is the same queue-inclusive duration the success path
-            // records below.
+            // Keep failures in the combined optimizer input and a separate error distribution.
+            // Fast rejections and slow timeouts must not be confused with successful latency.
+            // Both outcomes use the same queue-inclusive completion-minus-creation duration.
             val endNanos = System.nanoTime()
-            context.timer(op, populatePhase).update(endNanos - op.createdAtNanos, TimeUnit.NANOSECONDS)
+            context.metrics.recordLatency(context.timer(op, populatePhase), false, endNanos - op.createdAtNanos)
             context.collect(op, Either.Right(Throwables.getRootCause(t)), startNanos, endNanos)
             log.error { t }
             return
         }
 
         val endNanos = System.nanoTime()
-        context.timer(op, populatePhase).update(endNanos - op.createdAtNanos, TimeUnit.NANOSECONDS)
+        context.metrics.recordLatency(context.timer(op, populatePhase), true, endNanos - op.createdAtNanos)
         // TODO (visibility): include details about paging?
         context.collect(op, Either.Left(result!!), startNanos, endNanos)
 

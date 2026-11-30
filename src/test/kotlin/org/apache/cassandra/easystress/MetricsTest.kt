@@ -36,7 +36,7 @@ class MetricsTest {
         val metrics = Metrics(MetricRegistry(), emptyList(), 0)
 
         try {
-            val timers = listOf(metrics.mutations, metrics.selects, metrics.deletions, metrics.populate)
+            val timers = metrics.metricRegistry.timers.values
 
             for (timer in timers) {
                 repeat(2000) {

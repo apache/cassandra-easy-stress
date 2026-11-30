@@ -45,6 +45,18 @@ class RequestQueue(
     companion object {
         val log = logger()
         private val QueueFullException = RuntimeException("Request queue is full, operation dropped")
+
+        /** Queue drops never reach OperationCallback, but are still completed failed attempts. */
+        internal fun recordRejection(
+            context: StressContext,
+            op: Operation,
+            populatePhase: Boolean,
+            endNanos: Long = System.nanoTime(),
+        ) {
+            context.metrics.errors.mark()
+            context.metrics.recordLatency(context.timer(op, populatePhase), false, endNanos - op.createdAtNanos)
+            context.collect(op, Either.Right(QueueFullException), endNanos, endNanos)
+        }
     }
 
     init {
@@ -97,9 +109,7 @@ class RequestQueue(
                         }
 
                     if (!queue.offer(op)) {
-                        context.metrics.errors.mark()
-                        val now = System.nanoTime()
-                        context.collect(op, Either.Right(QueueFullException), now, now)
+                        recordRejection(context, op, populatePhase)
                     }
                     executed++
                 }

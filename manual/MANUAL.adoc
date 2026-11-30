@@ -325,6 +325,23 @@ The Debian package installs a basic configuration file to `/etc/cassandra-easy-s
 
 cassandra-easy-stress automatically runs an HTTP server exporting metrics in Prometheus format on port 9501.
 
+Console and CSV reports include combined, successful, and failed p99 latencies per
+operation type. `-` indicates no samples for an outcome. Combined counts and rates
+include completed failures, including client queue drops, and must not be read as
+successful throughput. All durations include time since the operation was created.
+
+Existing timers (`mutations`, `selects`, `deletions`, `populateMutations`) remain
+combined, including the rate optimizer input. Each has separate `.success` and
+`.errors` timers in the registry and Prometheus export. Timer percentiles cover the
+same ten-second sliding window.
+
+Use `--hdr PREFIX` for whole-run distributions in milliseconds. Existing
+`PREFIX-mutations.txt`, `PREFIX-reads.txt`, and `PREFIX-deletes.txt` remain
+success-only. Additional `PREFIX-mutations-errors.txt`, `PREFIX-reads-errors.txt`,
+and `PREFIX-deletes-errors.txt` contain failed-operation latencies, including
+client queue drops. Console, CSV, and HDR durations are in milliseconds; Prometheus
+timer durations are in seconds. Compare success, error, and combined distributions separately.
+
 === Capturing Client Latencies to Apache Parquet
 
 You can capture detailed client latency metrics to an Apache Parquet file using the `--parquet` flag followed by a path to a file or directory:
