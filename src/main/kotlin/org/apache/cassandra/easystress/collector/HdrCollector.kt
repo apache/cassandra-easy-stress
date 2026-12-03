@@ -10,7 +10,8 @@ import java.io.File
 import java.io.PrintStream
 
 /**
- * Stores all events into a HdrHistorgram and publishes to 3 files at the end of the run
+ * Stores queue-inclusive latencies separately by operation and outcome.
+ * Existing filenames remain success-only; failures use an additional `-errors` suffix.
  */
 class HdrCollector(
     val hdrHistogramPrefix: String,
@@ -19,6 +20,9 @@ class HdrCollector(
     val mutationHistogram = SynchronizedHistogram(2)
     val selectHistogram = SynchronizedHistogram(2)
     val deleteHistogram = SynchronizedHistogram(2)
+    val mutationErrorHistogram = SynchronizedHistogram(2)
+    val selectErrorHistogram = SynchronizedHistogram(2)
+    val deleteErrorHistogram = SynchronizedHistogram(2)
 
     override fun collect(
         ctx: StressContext,
@@ -27,37 +31,39 @@ class HdrCollector(
         startNanos: Long,
         endNanos: Long,
     ) {
-        if (result is Either.Right) return // only success is tracked
-
-        // we log to the HDR histogram and do the callback for mutations
-        // might extend this to select, but I can't see a reason for it now
-        when (op) {
-            is Operation.Mutation, is Operation.DDL -> {
-                mutationHistogram.recordValue(endNanos - op.createdAtNanos)
+        val failed = result is Either.Right
+        val histogram =
+            when (op) {
+                is Operation.Mutation, is Operation.DDL -> {
+                    if (failed) mutationErrorHistogram else mutationHistogram
+                }
+                is Operation.Deletion -> {
+                    if (failed) deleteErrorHistogram else deleteHistogram
+                }
+                is Operation.SelectStatement -> {
+                    if (failed) selectErrorHistogram else selectHistogram
+                }
+                else -> {
+                    return
+                }
             }
-            is Operation.Deletion -> {
-                deleteHistogram.recordValue(endNanos - op.createdAtNanos)
-            }
-            is Operation.SelectStatement -> {
-                selectHistogram.recordValue(endNanos - op.createdAtNanos)
-            }
-            else -> {
-                // ignore
-            }
-        }
+        histogram.recordValue(endNanos - op.createdAtNanos)
     }
 
     override fun close(ctx: Context) {
-        // print out the hdr histograms if requested to 3 separate files
+        // Empty error files remain explicit, rather than suggesting missing collection.
         val pairs =
             listOf(
                 Pair(mutationHistogram, "mutations"),
                 Pair(selectHistogram, "reads"),
                 Pair(deleteHistogram, "deletes"),
+                Pair(mutationErrorHistogram, "mutations-errors"),
+                Pair(selectErrorHistogram, "reads-errors"),
+                Pair(deleteErrorHistogram, "deletes-errors"),
             )
         for (entry in pairs) {
             val fp = File(hdrHistogramPrefix + "-" + entry.second + ".txt")
-            entry.first.outputPercentileDistribution(PrintStream(fp), 1_000_000.0)
+            PrintStream(fp).use { stream -> entry.first.outputPercentileDistribution(stream, 1_000_000.0) }
         }
     }
 }

@@ -22,7 +22,6 @@ import com.google.common.base.Throwables
 import org.apache.cassandra.easystress.workloads.IStressRunner
 import org.apache.cassandra.easystress.workloads.Operation
 import org.apache.logging.log4j.kotlin.logger
-import java.util.concurrent.TimeUnit
 import java.util.function.BiConsumer
 
 /**
@@ -47,13 +46,18 @@ class OperationCallback(
     ) {
         if (t != null) {
             context.metrics.errors.mark()
-            context.collect(op, Either.Right(Throwables.getRootCause(t)), startNanos, System.nanoTime())
+            // Keep failures in the combined optimizer input and a separate error distribution.
+            // Fast rejections and slow timeouts must not be confused with successful latency.
+            // Both outcomes use the same queue-inclusive completion-minus-creation duration.
+            val endNanos = System.nanoTime()
+            context.metrics.recordLatency(context.timer(op, populatePhase), false, endNanos - op.createdAtNanos)
+            context.collect(op, Either.Right(Throwables.getRootCause(t)), startNanos, endNanos)
             log.error { t }
             return
         }
 
         val endNanos = System.nanoTime()
-        context.timer(op, populatePhase).update(endNanos - op.createdAtNanos, TimeUnit.NANOSECONDS)
+        context.metrics.recordLatency(context.timer(op, populatePhase), true, endNanos - op.createdAtNanos)
         // TODO (visibility): include details about paging?
         context.collect(op, Either.Left(result!!), startNanos, endNanos)
 

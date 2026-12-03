@@ -69,30 +69,51 @@ class Metrics(
     }
 
     var errors = metricRegistry.meter("errors")
-    val mutations = shortWindowTimer("mutations")
-    val selects = shortWindowTimer("selects")
-    val deletions = shortWindowTimer("deletions")
+    val mutations = metricRegistry.shortWindowTimer("mutations")
+    val selects = metricRegistry.shortWindowTimer("selects")
+    val deletions = metricRegistry.shortWindowTimer("deletions")
 
-    val populate = shortWindowTimer("populateMutations")
+    val populate = metricRegistry.shortWindowTimer("populateMutations")
+
+    // Keep the combined timers for existing reports and rate optimization. Outcome timers use
+    // the same queue-inclusive duration/window, but never mix failures into successful latency.
+    private data class OutcomeTimers(
+        val success: Timer,
+        val errors: Timer,
+    )
+
+    private val outcomeTimers =
+        mapOf(
+            "mutations" to mutations,
+            "selects" to selects,
+            "deletions" to deletions,
+            "populateMutations" to populate,
+        ).map { (name, timer) ->
+            val outcomes =
+                OutcomeTimers(
+                    metricRegistry.shortWindowTimer("$name.success"),
+                    metricRegistry.shortWindowTimer("$name.errors"),
+                )
+            timer to outcomes
+        }.toMap()
+
+    /** Record exactly once in the combined timer and exactly once in the matching outcome. */
+    fun recordLatency(
+        timer: Timer,
+        successful: Boolean,
+        durationNanos: Long,
+    ) {
+        val outcomes = outcomeTimers.getValue(timer)
+        timer.update(durationNanos, TimeUnit.NANOSECONDS)
+        val outcomeTimer = if (successful) outcomes.success else outcomes.errors
+        outcomeTimer.update(durationNanos, TimeUnit.NANOSECONDS)
+    }
 
     // Throughput trackers for metrics
     val selectThroughputTracker = getTracker { selects.count }.start()
     val mutationThroughputTracker = getTracker { mutations.count }.start()
     val deletionThroughputTracker = getTracker { deletions.count }.start()
     val populateThroughputTracker = getTracker { populate.count }.start()
-
-    /**
-     * Creates a timer whose percentiles cover only the recent past.
-     *
-     * The Dropwizard default is an ExponentiallyDecayingReservoir, which still weights samples
-     * from about five minutes ago.  The rate limiter optimizer reads these percentiles every few
-     * seconds, so that default makes it react to a signal it has already acted on, and the console
-     * report shows a p99 that lags the run.  A short sliding window fixes both.
-     */
-    private fun shortWindowTimer(name: String) =
-        metricRegistry.timer(name) {
-            Timer(SlidingTimeWindowArrayReservoir(LATENCY_WINDOW_SECONDS, TimeUnit.SECONDS))
-        }
 
     /**
      * We track throughput using separate structures than Dropwizard
@@ -126,3 +147,13 @@ class Metrics(
         const val LATENCY_WINDOW_SECONDS = 10L
     }
 }
+
+/**
+ * Creates a timer whose percentiles cover only the recent past. The Dropwizard default weights
+ * samples from about five minutes ago; both the optimizer and outcome reports need the same
+ * short window so they can reflect the effect of the last rate adjustment.
+ */
+private fun MetricRegistry.shortWindowTimer(name: String) =
+    timer(name) {
+        Timer(SlidingTimeWindowArrayReservoir(Metrics.LATENCY_WINDOW_SECONDS, TimeUnit.SECONDS))
+    }

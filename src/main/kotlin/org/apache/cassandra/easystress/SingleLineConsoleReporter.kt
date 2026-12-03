@@ -44,7 +44,7 @@ class SingleLineConsoleReporter(
     val logger = logger()
     var lines = 0L
 
-    var opHeaders = listOf("Count", "Latency (p99)", "1min (req/s)")
+    var opHeaders = listOf("Count", "Latency (p99)", "Success p99", "Error p99", "1min (req/s)")
     var width = mutableMapOf<Int, Int>().withDefault { 0 }
 
     // initialize all the headers
@@ -75,15 +75,17 @@ class SingleLineConsoleReporter(
         val state = AtomicInteger()
 
         // this is a little weird, but we should show the same headers for writes & selects
-        val queries = listOf(timers!!["mutations"]!!, timers["selects"]!!, timers["deletions"]!!)
+        val queries = listOf("mutations", "selects", "deletions")
 
         for (queryType in queries) {
-            with(queryType) {
+            with(timers!![queryType]!!) {
                 printColumn(count, state.getAndIncrement())
 
                 val duration = convertDuration(snapshot.get99thPercentile())
 
                 printColumn(duration, state.getAndIncrement())
+                printColumn(outcomePercentile(timers["$queryType.success"]), state.getAndIncrement())
+                printColumn(outcomePercentile(timers["$queryType.errors"]), state.getAndIncrement())
                 printColumn(formatter.format(oneMinuteRate), state.getAndIncrement())
             }
             print(" | ")
@@ -95,6 +97,16 @@ class SingleLineConsoleReporter(
 
         println()
         lines++
+    }
+
+    // No samples is not a measured zero-latency outcome.
+    private fun outcomePercentile(timer: Timer?): String {
+        val snapshot = timer?.snapshot
+        return if (snapshot == null || snapshot.size() == 0) {
+            "-"
+        } else {
+            formatter.format(convertDuration(snapshot.get99thPercentile()))
+        }
     }
 
     /*

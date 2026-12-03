@@ -63,6 +63,28 @@ bin/cassandra-easy-stress run KeyValue --duration 5m --parquet rawlog.parquet
 
 This writes every operation's latency data (including request time, service time, success/failure status, and error details) to a Parquet file for post-run analysis with tools like DuckDB, Pandas, or Spark. See the [full documentation](https://apache.github.io/cassandra-easy-stress/#_capturing_client_latencies_to_apache_parquet) for schema details and example queries.
 
+# Success and Error Latencies
+
+The console and CSV reports show combined, successful, and failed p99 latencies
+for writes, reads, and deletes. All durations include time since operation
+creation, including time spent queued. `-` means that outcome has no samples.
+Counts and rates in the existing operation columns include all completed attempts;
+they are not successful throughput. Client queue drops are recorded as errors too.
+
+The existing timers (`mutations`, `selects`, `deletions`, and `populateMutations`)
+remain combined, including for rate optimization. Separate timers with `.success`
+and `.errors` suffixes expose outcome-specific distributions through the metrics
+registry and Prometheus exporter. Their percentiles use the same ten-second
+sliding window; HDR files cover the whole run.
+
+With `--hdr PREFIX`, the existing `PREFIX-mutations.txt`, `PREFIX-reads.txt`, and
+`PREFIX-deletes.txt` remain success-only. New `PREFIX-mutations-errors.txt`,
+`PREFIX-reads-errors.txt`, and `PREFIX-deletes-errors.txt` contain failed-operation
+distributions, including client queue drops. Console, CSV, and HDR durations are in
+milliseconds; Prometheus timer durations are in seconds.
+Compare success latencies, error latencies, and error counts separately: fast
+rejections can lower a combined percentile without improving successful requests.
+
 # Generating docs
 
 Docs are served out of /docs and can be rebuild using `./gradlew docs`.

@@ -50,6 +50,11 @@ class FileReporter(
 
     private val opHeaders = listOf("Count", "Latency (p99)", "1min (req/s)").joinToString(",", postfix = ",")
     private val errorHeaders = listOf("Count", "1min (errors/s)").joinToString(",")
+    private val outcomeNames = listOf("mutations", "selects", "deletions")
+    private val outcomeHeaders =
+        listOf("Writes", "Reads", "Deletes").flatMap { operation ->
+            listOf("$operation success p99 (ms)", "$operation error p99 (ms)")
+        }
 
     val outputFile = File(outputFileName)
     val buffer: BufferedWriter
@@ -71,7 +76,7 @@ class FileReporter(
         buffer.write(",,Mutations,,,")
         buffer.write("Reads,,,")
         buffer.write("Deletes,,,")
-        buffer.write("Errors,")
+        buffer.write("Errors,,Outcome latencies,,,,,")
         buffer.newLine()
 
         buffer.write("Timestamp, Elapsed Time,")
@@ -79,6 +84,7 @@ class FileReporter(
         buffer.write(opHeaders)
         buffer.write(opHeaders)
         buffer.write(errorHeaders)
+        buffer.write("," + outcomeHeaders.joinToString(","))
         buffer.newLine()
     }
 
@@ -86,6 +92,11 @@ class FileReporter(
         val duration = convertDuration(this.snapshot.get99thPercentile())
 
         return listOf(this.count, duration, this.oneMinuteRate)
+    }
+
+    private fun outcomePercentile(timer: Timer?): Any {
+        val snapshot = timer?.snapshot ?: return "-"
+        return if (snapshot.size() == 0) "-" else convertDuration(snapshot.get99thPercentile())
     }
 
     override fun report(
@@ -124,9 +135,15 @@ class FileReporter(
         val errors = meters!!["errors"]!!
         val errorRow =
             listOf(errors.count, errors.oneMinuteRate)
-                .joinToString(",", postfix = "\n")
+                .joinToString(",", postfix = ",")
 
         buffer.write(errorRow)
+        // Append outcome columns so the existing CSV column positions remain unchanged.
+        val outcomeRow =
+            outcomeNames.flatMap { name ->
+                listOf(outcomePercentile(timers["$name.success"]), outcomePercentile(timers["$name.errors"]))
+            }
+        buffer.write(outcomeRow.joinToString(",", postfix = "\n"))
     }
 
     override fun stop() {
